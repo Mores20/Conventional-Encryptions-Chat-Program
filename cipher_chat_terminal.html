@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Cipher Chat Terminal</title>
+  <link rel="stylesheet" href="cipher.css">
+</head>
+<body>
+
+<div class="shell">
+
+  <div class="header">
+    <div class="header-dot d1"></div>
+    <div class="header-dot d2"></div>
+    <div class="header-dot d3"></div>
+    <span class="header-title">CIPHER CHAT TERMINAL</span>
+    <span class="header-badge">SECURE CHANNEL</span>
+  </div>
+
+  <div>
+    <div class="cipher-label">SELECT CIPHER ALGORITHM:</div>
+    <div class="cipher-bar" id="cipherBar"></div>
+  </div>
+
+  <div class="key-row">
+    <span class="key-label">KEY:</span>
+    <input class="key-input" id="keyInput" type="text" placeholder="enter key" maxlength="32"/>
+    <span class="key-hint" id="keyHint"></span>
+  </div>
+
+  <div class="chat-log" id="chatLog">
+    <div class="empty-state">
+      [ NO MESSAGES ]<br>
+      CHOOSE A CIPHER · ENTER A KEY · TYPE A MESSAGE
+    </div>
+  </div>
+
+  <div class="input-row">
+    <input class="msg-input" id="msgInput" type="text" placeholder="type plaintext message..." />
+    <button class="send-btn" id="sendBtn">ENCRYPT + SEND ▶</button>
+  </div>
+
+  <div class="status-bar">
+    <span id="statusCipher">CIPHER: —</span>
+    <span id="statusKey">KEY: —</span>
+    <span id="statusMsgs">MESSAGES: 0</span>
+  </div>
+
+</div>
+
+<script>
+  function caesarEncrypt(text, key) {
+    const shift = (parseInt(key) || 0) % 26;
+    return text.toUpperCase().split('').map(c => {
+      if (c >= 'A' && c <= 'Z')
+        return String.fromCharCode(((c.charCodeAt(0) - 65 + shift + 26) % 26) + 65);
+      return c;
+    }).join('');
+  }
+
+  function caesarDecrypt(text, key) {
+    // Decryption = encrypt with the inverse shift (26 - shift)
+    return caesarEncrypt(text, 26 - ((parseInt(key) || 0) % 26));
+  }
+
+  // Uses a repeating keyword; each letter shifts by the
+  // corresponding keyword letter's position (A=0, B=1, ...).
+  function vigenereEncrypt(text, key) {
+    if (!key || !key.match(/[a-zA-Z]/)) return text.toUpperCase();
+    const k = key.toUpperCase().replace(/[^A-Z]/g, '');
+    if (!k) return text.toUpperCase();
+    let ki = 0;
+    return text.toUpperCase().split('').map(c => {
+      if (c >= 'A' && c <= 'Z') {
+        const shift = k.charCodeAt(ki % k.length) - 65;
+        ki++;
+        return String.fromCharCode(((c.charCodeAt(0) - 65 + shift) % 26) + 65);
+      }
+      return c;
+    }).join('');
+  }
+
+  function vigenereDecrypt(text, key) {
+    if (!key || !key.match(/[a-zA-Z]/)) return text.toUpperCase();
+    const k = key.toUpperCase().replace(/[^A-Z]/g, '');
+    if (!k) return text.toUpperCase();
+    let ki = 0;
+    return text.toUpperCase().split('').map(c => {
+      if (c >= 'A' && c <= 'Z') {
+        const shift = k.charCodeAt(ki % k.length) - 65;
+        ki++;
+        return String.fromCharCode(((c.charCodeAt(0) - 65 - shift + 26) % 26) + 65);
+      }
+      return c;
+    }).join('');
+  }
+
+  // Rail Fence Cipher 
+  function railFenceEncrypt(text, key) {
+    const rails = Math.max(2, parseInt(key) || 2);
+    const t = text.toUpperCase();
+    const fence = Array.from({ length: rails }, () => []);
+    let rail = 0, dir = 1;
+    for (let i = 0; i < t.length; i++) {
+      fence[rail].push(t[i]);
+      if (rail === 0) dir = 1;
+      else if (rail === rails - 1) dir = -1;
+      rail += dir;
+    }
+    return fence.map(r => r.join('')).join('');
+  }
+
+  function railFenceDecrypt(text, key) {
+    const rails = Math.max(2, parseInt(key) || 2);
+    const n = text.length;
+    // Recreate the zigzag pattern to know how many chars per rail
+    const pattern = [];
+    let rail = 0, dir = 1;
+    for (let i = 0; i < n; i++) {
+      pattern.push(rail);
+      if (rail === 0) dir = 1;
+      else if (rail === rails - 1) dir = -1;
+      rail += dir;
+    }
+    const counts = Array(rails).fill(0);
+    pattern.forEach(r => counts[r]++);
+    const segments = [];
+    let idx = 0;
+    for (let r = 0; r < rails; r++) {
+      segments.push(text.slice(idx, idx + counts[r]).split(''));
+      idx += counts[r];
+    }
+    const ptrs = Array(rails).fill(0);
+    return pattern.map(r => segments[r][ptrs[r]++]).join('');
+  }
+
+  // Playfair Cipher 
+  function playfairKey(key) {
+    const k = (key.toUpperCase() + 'ABCDEFGHIKLMNOPQRSTUVWXYZ')
+                .replace(/J/g, 'I').replace(/[^A-Z]/g, '');
+    const seen = new Set(), sq = [];
+    for (const c of k) {
+      if (!seen.has(c)) { seen.add(c); sq.push(c); }
+    }
+    return sq;
+  }
+
+  function playfairPos(sq, c) {
+    const i = sq.indexOf(c === 'J' ? 'I' : c);
+    return [Math.floor(i / 5), i % 5];
+  }
+
+  function playfairEncPair(sq, a, b) {
+    const [ra, ca] = playfairPos(sq, a);
+    const [rb, cb] = playfairPos(sq, b);
+    if (ra === rb) return sq[ra * 5 + (ca + 1) % 5] + sq[rb * 5 + (cb + 1) % 5];
+    if (ca === cb) return sq[((ra + 1) % 5) * 5 + ca] + sq[((rb + 1) % 5) * 5 + cb];
+    return sq[ra * 5 + cb] + sq[rb * 5 + ca];
+  }
+
+  function playfairDecPair(sq, a, b) {
+    const [ra, ca] = playfairPos(sq, a);
+    const [rb, cb] = playfairPos(sq, b);
+    if (ra === rb) return sq[ra * 5 + (ca + 4) % 5] + sq[rb * 5 + (cb + 4) % 5];
+    if (ca === cb) return sq[((ra + 4) % 5) * 5 + ca] + sq[((rb + 4) % 5) * 5 + cb];
+    return sq[ra * 5 + cb] + sq[rb * 5 + ca];
+  }
+
+  function playfairPrepare(text) {
+    // Remove non-alpha, replace J→I, then split into valid digraphs
+    let t = text.toUpperCase().replace(/J/g, 'I').replace(/[^A-Z]/g, '');
+    let out = '';
+    for (let i = 0; i < t.length; ) {
+      const a = t[i];
+      let b = t[i + 1] || 'X';
+      if (a === b) { out += a + 'X'; i++; }
+      else { out += a + b; i += 2; }
+    }
+    if (out.length % 2) out += 'X';
+    return out;
+  }
+
+  function playfairEncrypt(text, key) {
+    const sq = playfairKey(key || 'KEY');
+    const t = playfairPrepare(text);
+    let out = '';
+    for (let i = 0; i < t.length; i += 2)
+      out += playfairEncPair(sq, t[i], t[i + 1]);
+    return out;
+  }
+
+  function playfairDecrypt(text, key) {
+    const sq = playfairKey(key || 'KEY');
+    const t = text.toUpperCase().replace(/[^A-Z]/g, '');
+    let out = '';
+    for (let i = 0; i < t.length; i += 2)
+      out += playfairDecPair(sq, t[i], t[i + 1] || 'X');
+    return out;
+  }
+
+  function encrypt(plain, cipherIdx, key) {
+    switch (cipherIdx) {
+      case 0: return caesarEncrypt(plain, key);
+      case 1: return vigenereEncrypt(plain, key);
+      case 2: return railFenceEncrypt(plain, key);
+      case 3: return playfairEncrypt(plain, key);
+    }
+    return plain;
+  }
+
+  function decrypt(enc, cipherIdx, key) {
+    switch (cipherIdx) {
+      case 0: return caesarDecrypt(enc, key);
+      case 1: return vigenereDecrypt(enc, key);
+      case 2: return railFenceDecrypt(enc, key);
+      case 3: return playfairDecrypt(enc, key);
+    }
+    return enc;
+  }
+
+  const ciphers = ['CAESAR', 'VIGENERE', 'RAIL FENCE', 'PLAYFAIR'];
+  const hints   = [
+    'Integer  (e.g. 3)',
+    'Word     (e.g. KEY)',
+    'Rails    (e.g. 3)',
+    'Word     (e.g. MONARCHY)'
+  ];
+  let selected = 0;
+  let messages = [];
+
+  function buildCipherBar() {
+    const bar = document.getElementById('cipherBar');
+    bar.innerHTML = '';
+    ciphers.forEach((c, i) => {
+      const btn = document.createElement('button');
+      btn.className = 'cipher-btn' + (i === selected ? ' active' : '');
+      btn.textContent = '[' + (i + 1) + '] ' + c;
+      btn.onclick = () => {
+        selected = i;
+        buildCipherBar();
+        updateStatus();
+        updateKeyHint();
+      };
+      bar.appendChild(btn);
+    });
+  }
+
+  function updateKeyHint() {
+    document.getElementById('keyHint').textContent = '← ' + hints[selected];
+    updateStatus();
+  }
+
+  function updateStatus() {
+    const key = document.getElementById('keyInput').value;
+    document.getElementById('statusCipher').innerHTML =
+      'CIPHER: <span class="status-ok">' + ciphers[selected] + '</span>';
+    document.getElementById('statusKey').innerHTML = key
+      ? 'KEY: <span class="status-warn">' + key.toUpperCase() + '</span>'
+      : 'KEY: —';
+    document.getElementById('statusMsgs').textContent = 'MESSAGES: ' + messages.length;
+  }
+
+  function renderChat() {
+    const log = document.getElementById('chatLog');
+    if (!messages.length) {
+      log.innerHTML = `
+        <div class="empty-state">
+          [ NO MESSAGES ]<br>
+          CHOOSE A CIPHER · ENTER A KEY · TYPE A MESSAGE
+        </div>`;
+      return;
+    }
+    log.innerHTML = messages.map((m, idx) => `
+      <div class="msg-block">
+        <div class="cipher-info">[ MSG ${idx + 1} · ${m.cipherName} · KEY: ${m.key.toUpperCase()} ]</div>
+        <div class="msg-sender">USER A ▸</div>
+        <div class="msg-plain"><span class="msg-tag tag-plain">PLAIN</span>${m.plain}</div>
+        <div class="msg-enc"><span class="msg-tag tag-enc">ENC</span>${m.enc}</div>
+        <hr class="msg-divider"/>
+        <div class="recv-block">
+          <div class="recv-label">USER B RECEIVED ···</div>
+          <div class="msg-enc" style="margin-bottom:4px">
+            <span class="msg-tag tag-enc">RECV</span>${m.enc}
+          </div>
+          <div class="msg-dec"><span class="msg-tag tag-dec">DEC</span>${m.dec}</div>
+        </div>
+      </div>
+    `).join('');
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function send() {
+    const key   = document.getElementById('keyInput').value.trim();
+    const plain = document.getElementById('msgInput').value.trim();
+    if (!plain) return;
+    if (!key) {
+      // Flash the key input red to signal missing key
+      document.getElementById('keyInput').style.borderColor = '#bf616a';
+      setTimeout(() => document.getElementById('keyInput').style.borderColor = '', 1000);
+      return;
+    }
+    const enc = encrypt(plain, selected, key);
+    const dec = decrypt(enc, selected, key);
+    messages.push({
+      plain:      plain.toUpperCase(),
+      enc,
+      dec,
+      cipherName: ciphers[selected],
+      key
+    });
+    document.getElementById('msgInput').value = '';
+    renderChat();
+    updateStatus();
+  }
+
+  document.getElementById('sendBtn').onclick = send;
+  document.getElementById('msgInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') send();
+  });
+  document.getElementById('keyInput').addEventListener('input', updateStatus);
+
+  buildCipherBar();
+  updateKeyHint();
+  renderChat();
+  updateStatus();
+</script>
+</body>
+</html>
